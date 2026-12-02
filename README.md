@@ -17,7 +17,9 @@ Food_Donation/
 │   └── src/
 │       ├── main/java/com/fooddonation/
 │       │   ├── controllers/
+│       │   ├── middleware/
 │       │   ├── services/
+│       │   │   └── auth/
 │       │   ├── dao/
 │       │   │   └── impl/
 │       │   ├── models/
@@ -26,7 +28,9 @@ Food_Donation/
 │       │   └── Main.java
 │       └── test/java/com/fooddonation/
 │           ├── dao/
-│           └── integration/
+│           ├── integration/
+│           ├── services/auth/
+│           └── util/
 ├── db/
 │   ├── schema.sql
 │   └── sample_data.sql
@@ -117,7 +121,7 @@ The sample data script creates this administrator only when the email does not a
 | Password | `FoodAdmin@2026` |
 | Role | `ADMIN` |
 
-The database stores a BCrypt hash, not the plaintext password. This is a development-only account; change this password before using the database outside a local environment. The login endpoint is not implemented until Phase 5.
+The database stores a BCrypt hash, not the plaintext password. This is a development-only account; change this password before using the database outside a local environment. The login endpoint is implemented in Phase 5.
 
 ### Database design notes
 - Donation quantity is stored as a positive `DECIMAL(10,2)` value.
@@ -142,7 +146,7 @@ The `dao.impl` package contains `UserDaoImpl`, `FoodDonationDaoImpl`, `DonationR
 
 DAO methods do not close or commit the caller-owned `Connection`. A service can use one connection for multiple DAO calls and decide when to commit or roll back a transaction. This is required for multi-table operations such as accepting a request and updating donation/request statuses together.
 
-Available-food DAO queries require `status = 'AVAILABLE'` and `expiry_time > asOf`, so expired food is not returned even if its stored status has not yet been changed to `EXPIRED`. `markExpired` can update expired AVAILABLE or REQUESTED donations; the service layer will call it in a later phase.
+Available-food DAO queries require `status = 'AVAILABLE'` and `expiry_time > asOf`, so expired food is not returned even if its stored status has not yet been changed to `EXPIRED`. `markExpired` can update expired AVAILABLE or REQUESTED donations; the expiry-handling service will call it in a later phase.
 
 ### Unit tests
 The DAO unit tests use lightweight JDBC proxies, so they do not need a running MySQL server:
@@ -160,13 +164,89 @@ RUN_DB_INTEGRATION_TESTS=true mvn test
 ```
 The integration test reads the seeded administrator and the two food categories. It is disabled unless `RUN_DB_INTEGRATION_TESTS=true` is set.
 
+
+## Phase 5 — Authentication and authorization
+
+### Registration
+Public registration is available for donors and receivers only. It does not accept ADMIN as a public role. The seeded administrator can log in, but administrator accounts must be provisioned by an administrator through a trusted database/setup process.
+
+### Register a donor
+```bash
+curl -i -X POST http://localhost:8080/api/auth/register \
+  -H "Content-Type: application/json" \
+  -d '{"name":"Asha Donor","email":"asha@example.com","password":"StrongPassword!2026","phone":"9876543210","address":"Pune","role":"DONOR"}'
+```
+
+### Register a receiver
+```bash
+curl -i -X POST http://localhost:8080/api/auth/register \
+  -H "Content-Type: application/json" \
+  -d '{"name":"City NGO","email":"ngo@example.com","password":"StrongPassword!2026","phone":"9876543211","address":"Pune","role":"RECEIVER"}'
+```
+
+### Login
+```bash
+curl -i -X POST http://localhost:8080/api/auth/login \
+  -H "Content-Type: application/json" \
+  -d '{"email":"asha@example.com","password":"StrongPassword!2026"}'
+```
+
+A successful register or login response includes an opaque bearer token, its type, its lifetime in seconds, and a safe user profile. The profile deliberately excludes the password hash.
+
+### Read the current authenticated account
+Replace `<ACCESS_TOKEN>` with the token returned by registration or login:
+```bash
+curl -i http://localhost:8080/api/auth/me \
+  -H "Authorization: Bearer <ACCESS_TOKEN>"
+```
+
+### Logout
+```bash
+curl -i -X POST http://localhost:8080/api/auth/logout \
+  -H "Authorization: Bearer <ACCESS_TOKEN>"
+```
+
+### Authentication rules
+- Passwords are hashed and verified with BCrypt using work factor 12.
+- Passwords must contain at least 8 characters and no more than 72 UTF-8 bytes (the BCrypt input limit).
+- Email addresses are trimmed and normalized to lowercase before storage/lookups.
+- Public registration accepts only `DONOR` or `RECEIVER`; `ADMIN` registration is rejected.
+- The login endpoint rejects invalid passwords and blocked accounts.
+- Protected routes require `Authorization: Bearer <token>`. Middleware checks token validity/expiry, reloads the account from MySQL on every protected request, rejects blocked users, and checks the route's allowed roles.
+- `/api/auth/me` and `/api/auth/logout` currently allow all three authenticated roles.
+- Authentication tokens contain 256 bits of random data and expire after 8 hours. The current token store is in-memory; tokens are invalidated when the server restarts and are intended for this single-process learning project. A multi-instance deployment would need a shared/persistent session store.
+- Request JSON bodies are limited to 16 KB. Missing JSON content type, malformed JSON, missing values, invalid email/phone, and invalid role values are rejected by the backend.
+
+### Common authentication responses
+| HTTP status | Meaning |
+|---|---|
+| `200` | Login, profile, or logout succeeded |
+| `201` | Account registered |
+| `400` | Invalid request or input |
+| `401` | Missing, invalid, or expired token; invalid login |
+| `403` | Blocked account or insufficient role |
+| `409` | Email already registered |
+| `503` | Database/authentication service unavailable |
+
+### Phase 5 tests
+Run unit tests (including token expiry/revocation, registration validation, and BCrypt password verification):
+```bash
+cd Backend
+mvn test
+```
+
+To enable the database integration tests, first run the Phase 2 schema and sample data scripts, configure `DB_URL`, `DB_USERNAME`, and `DB_PASSWORD`, then run:
+```bash
+RUN_DB_INTEGRATION_TESTS=true mvn test
+```
+
 ## Implementation status
 - [x] Step 0: repository skeleton and project files
 - [x] Phase 1: Maven configuration, environment-based DB settings, Core Java HTTP server, health endpoint
 - [x] Phase 2: MySQL schema, reference categories, and BCrypt admin seed
 - [x] Phase 3: Java model classes, enums, and DAO interfaces
 - [x] Phase 4: JDBC connection helper, DAO implementations, unit tests, and opt-in integration test
-- [ ] Phase 5: authentication, BCrypt verification, tokens, and role checks
+- [x] Phase 5: registration, login, BCrypt verification, bearer tokens, blocked-user checks, and role middleware
 - [ ] Phase 6 onward: application features
 
 The frontend intentionally contains only `.gitkeep` until the final frontend phase.
