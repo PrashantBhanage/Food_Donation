@@ -247,6 +247,68 @@ RUN_DB_INTEGRATION_TESTS=true mvn test
 - [x] Phase 3: Java model classes, enums, and DAO interfaces
 - [x] Phase 4: JDBC connection helper, DAO implementations, unit tests, and opt-in integration test
 - [x] Phase 5: registration, login, BCrypt verification, bearer tokens, blocked-user checks, and role middleware
-- [ ] Phase 6 onward: application features
+- [x] Phase 6: donor workflows and transactional request decisions
+- [ ] Phase 7 onward: application features
 
 The frontend intentionally contains only `.gitkeep` until the final frontend phase.
+
+## Phase 6 — Donor module
+
+All donor routes are mounted beneath `/api/donor` and require a valid Bearer token for a user whose current role is `DONOR`.
+
+### Endpoints
+
+| Method | Endpoint | Description |
+|---|---|---|
+| POST | `/api/donor/donations` | Create a donation |
+| GET | `/api/donor/donations` | List the authenticated donor's donations |
+| GET | `/api/donor/donations/{donationId}/requests` | View requests for an owned donation |
+| POST | `/api/donor/requests/{requestId}/accept` | Accept a pending request |
+| POST | `/api/donor/requests/{requestId}/reject` | Reject a pending request |
+| GET | `/api/donor/history` | List completed and expired donations |
+
+### Create donation example
+
+```http
+POST /api/donor/donations
+Authorization: Bearer <access-token>
+Content-Type: application/json
+```
+
+```json
+{
+  "foodName": "Vegetable Pulao",
+  "foodCategory": "Veg",
+  "quantity": 12.50,
+  "preparedTime": "2026-12-02T10:30:00",
+  "expiryTime": "2026-12-02T15:00:00",
+  "location": "Pune, Camp"
+}
+```
+
+Preparation and expiry values use ISO local date-time strings. Preparation time cannot be in the future. Expiry must be after preparation and must still be in the future when the donation is created. Quantity must be positive and fit `DECIMAL(10,2)`.
+
+### Request decisions and transactions
+
+Accept and reject operations run inside a JDBC transaction on one connection. The service locks the donation row using `SELECT ... FOR UPDATE`, confirms donor ownership, rechecks the pending request, and then updates all related statuses before committing.
+
+When accepting a request:
+1. The selected request becomes `ACCEPTED`.
+2. Other pending requests for the donation become `REJECTED`.
+3. The donation becomes `COMPLETED`.
+
+When rejecting a request, the donation stays `REQUESTED` while other pending requests remain. When the last pending request is rejected, the donation returns to `AVAILABLE`.
+
+If the deadline has passed when a donor decides a request, the service marks the donation `EXPIRED`, rejects all pending requests, commits those safety updates, and returns HTTP `409 Conflict`.
+
+### Donor API response codes
+
+- `201 Created` — donation created.
+- `200 OK` — listing or request decision completed.
+- `400 Bad Request` — invalid input or date/quantity validation failure.
+- `401 Unauthorized` — missing or invalid authentication.
+- `403 Forbidden` — wrong role or donation owned by another donor.
+- `404 Not Found` — donation or request does not exist.
+- `409 Conflict` — request already processed, donation not awaiting requests, or donation deadline elapsed.
+- `503 Service Unavailable` — database operation failed.
+
