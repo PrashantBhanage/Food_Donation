@@ -19,7 +19,18 @@ Food_Donation/
 │       │   ├── controllers/
 │       │   ├── services/
 │       │   ├── dao/
+│       │   │   ├── CategoryDao.java
+│       │   │   ├── DonationRequestDao.java
+│       │   │   ├── FeedbackDao.java
+│       │   │   ├── FoodDonationDao.java
+│       │   │   └── UserDao.java
 │       │   ├── models/
+│       │   │   ├── enums/
+│       │   │   ├── Category.java
+│       │   │   ├── DonationRequest.java
+│       │   │   ├── Feedback.java
+│       │   │   ├── FoodDonation.java
+│       │   │   └── User.java
 │       │   ├── util/
 │       │   └── Main.java
 │       └── resources/
@@ -68,14 +79,14 @@ java -cp "target/classes:target/dependency/*" com.fooddonation.Main
 ### Health check
 ```bash
 curl -i http://localhost:8080/api/health
-``
+```
 Expected response:
 ```http
 HTTP/1.1 200 OK
 Content-Type: application/json; charset=UTF-8
 
 {"status":"UP","service":"food-donation-backend"}
-``
+```
 Only `GET` is supported by the health endpoint. Other methods return HTTP `405 Method Not Allowed`.
 
 ## Phase 2 — MySQL database
@@ -122,11 +133,21 @@ The database stores a BCrypt hash, not the plaintext password. This is a develop
 - Expiry cannot be enforced with a table CHECK against the current time. Availability queries and the expiry-handling phase must exclude records where `expiry_time <= UTC_TIMESTAMP()` and mark them expired as appropriate.
 - Donor/receiver role ownership is enforced by backend authorization in later phases; foreign keys alone only guarantee that the referenced user exists.
 
+## Phase 3 — Java models and DAO interfaces
+
+The model package contains one plain Java class for each database entity: `User`, `FoodDonation`, `DonationRequest`, `Category`, and `Feedback`. The enums in `models.enums` match the role and status values stored by MySQL.
+
+DAO interfaces define the persistence operations needed by the donor, receiver, and admin workflows. Implementations will be added in Phase 4.
+
+**Connection and transaction rule:** DAO methods receive a caller-owned JDBC `Connection` and do not close it. A service can pass the same connection to multiple DAO methods and commit or roll back the complete operation. This is needed for operations such as accepting one request, rejecting the other pending requests, and updating the donation status atomically.
+
+The DAO method signatures declare `SQLException`; JDBC implementations in Phase 4 must use `PreparedStatement` for every SQL query.
+
 ## Implementation status
 - [x] Step 0: repository skeleton and project files
 - [x] Phase 1: Maven configuration, environment-based DB settings, Core Java HTTP server, health endpoint
 - [x] Phase 2: MySQL schema, reference categories, and BCrypt admin seed
-- [ ] Phase 3: models and DAO interfaces
+- [x] Phase 3: Java model classes, enums, and DAO interfaces
 - [ ] Phase 4: JDBC implementation and tests
 - [ ] Phase 5 onward: application features
 
