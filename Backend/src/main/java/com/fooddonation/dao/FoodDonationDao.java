@@ -15,6 +15,7 @@ public interface FoodDonationDao {
     Optional<FoodDonation> findByIdForUpdate(Connection connection, long donationId) throws SQLException;
     List<FoodDonation> findByDonorId(Connection connection, long donorId) throws SQLException;
     List<FoodDonation> findAll(Connection connection) throws SQLException;
+    /** Includes AVAILABLE and REQUESTED donations whose expiry is later than asOf. */
     List<FoodDonation> findAvailable(Connection connection, LocalDateTime asOf) throws SQLException;
     List<FoodDonation> searchAvailableByLocation(Connection connection, String location,
                                                   LocalDateTime asOf) throws SQLException;

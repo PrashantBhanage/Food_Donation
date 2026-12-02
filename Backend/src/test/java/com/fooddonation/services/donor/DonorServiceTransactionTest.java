@@ -125,6 +125,10 @@ class DonorServiceTransactionTest {
                 @Override public Optional<DonationRequest> findByIdForUpdate(Connection c, long id) {
                     return findById(c, id);
                 }
+                @Override public boolean existsForDonationAndReceiver(Connection c, long donationId, long receiverId) {
+                    return requests.values().stream().anyMatch(r -> r.getDonationId() == donationId
+                            && r.getReceiverId() == receiverId);
+                }
                 @Override public List<DonationRequest> findByDonationId(Connection c, long id) {
                     return requests.values().stream().filter(r -> r.getDonationId() == id).toList();
                 }

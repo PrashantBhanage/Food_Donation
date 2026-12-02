@@ -128,7 +128,7 @@ The database stores a BCrypt hash, not the plaintext password. This is a develop
 - Food category values are constrained through a foreign key to `categories`.
 - `prepared_time` and `expiry_time` are stored as `DATETIME`; the backend must consistently write and interpret them in UTC.
 - Expiry cannot be enforced with a table CHECK against the current time. Availability queries and the expiry-handling phase must exclude records where `expiry_time <= UTC_TIMESTAMP()` and mark them expired as appropriate.
-- Donor/receiver role ownership is enforced by backend authorization in later phases; foreign keys alone only guarantee that the referenced user exists.
+- Donor and receiver roles are enforced by authentication middleware, and each workflow checks ownership using the authenticated user ID; foreign keys alone only guarantee that the referenced user exists.
 
 ## Phase 3 — Java models and DAO interfaces
 
@@ -146,7 +146,7 @@ The `dao.impl` package contains `UserDaoImpl`, `FoodDonationDaoImpl`, `DonationR
 
 DAO methods do not close or commit the caller-owned `Connection`. A service can use one connection for multiple DAO calls and decide when to commit or roll back a transaction. This is required for multi-table operations such as accepting a request and updating donation/request statuses together.
 
-Available-food DAO queries require `status = 'AVAILABLE'` and `expiry_time > asOf`, so expired food is not returned even if its stored status has not yet been changed to `EXPIRED`. `markExpired` can update expired AVAILABLE or REQUESTED donations; the expiry-handling service will call it in a later phase.
+Receiver discovery queries require `expiry_time > asOf` and include both `AVAILABLE` and `REQUESTED` donations. A `REQUESTED` donation remains open to other receivers until a donor accepts one request. Expired food is excluded even if its stored status has not yet been changed to `EXPIRED`. `markExpired` can update expired AVAILABLE or REQUESTED donations.
 
 ### Unit tests
 The DAO unit tests use lightweight JDBC proxies, so they do not need a running MySQL server:
@@ -240,6 +240,67 @@ To enable the database integration tests, first run the Phase 2 schema and sampl
 RUN_DB_INTEGRATION_TESTS=true mvn test
 ```
 
+## Phase 7 — Receiver module
+
+All receiver endpoints require a valid Bearer token and an authenticated account whose role is RECEIVER. Receiver identity comes from the token-backed user profile; the request body cannot choose a receiver ID.
+
+### Endpoints
+
+| Method | Endpoint | Description |
+|---|---|---|
+| GET | /api/receiver/donations | List unexpired donations open for requests |
+| GET | /api/receiver/donations/search?location=Pune | Search by pickup-location substring |
+| POST | /api/receiver/requests | Request a donation |
+| GET | /api/receiver/requests | List the authenticated receiver's requests |
+| GET | /api/receiver/requests/{requestId} | Read one of the receiver's requests |
+
+### Browse and search
+
+    curl -i http://localhost:8080/api/receiver/donations \
+      -H "Authorization: Bearer <RECEIVER_ACCESS_TOKEN>"
+
+    curl -i "http://localhost:8080/api/receiver/donations/search?location=Pune%20Camp" \
+      -H "Authorization: Bearer <RECEIVER_ACCESS_TOKEN>"
+
+Discovery excludes donations whose safe-collection deadline has passed. It includes both AVAILABLE and REQUESTED records: an existing pending request does not prevent another receiver from submitting a competing request before the donor makes a decision.
+
+### Submit a donation request
+
+    curl -i -X POST http://localhost:8080/api/receiver/requests \
+      -H "Authorization: Bearer <RECEIVER_ACCESS_TOKEN>" \
+      -H "Content-Type: application/json" \
+      -d '{"donationId":10}'
+
+The service locks the donation row with SELECT ... FOR UPDATE, checks that the donation is still unexpired and open, and checks for a previous request from this receiver. It creates a PENDING request and changes an AVAILABLE donation to REQUESTED in the same transaction. Other receivers can still request a REQUESTED donation. The database unique key and row lock protect against duplicate concurrent submissions. A receiver may submit only one request for a donation; a previous rejected request cannot be resubmitted.
+
+If a request arrives after the safe-collection deadline, the service marks the donation EXPIRED, rejects any remaining pending requests, commits those updates, and returns 409 Conflict. Completed, expired, and otherwise closed donations cannot be requested.
+
+### View request status
+
+    curl -i http://localhost:8080/api/receiver/requests \
+      -H "Authorization: Bearer <RECEIVER_ACCESS_TOKEN>"
+
+    curl -i http://localhost:8080/api/receiver/requests/21 \
+      -H "Authorization: Bearer <RECEIVER_ACCESS_TOKEN>"
+
+The list is filtered by the authenticated receiver's user ID. Reading another receiver's request returns 404 Not Found to avoid exposing its existence.
+
+### Receiver API response codes
+
+- 200 OK — donation listing/search or request lookup succeeded.
+- 201 Created — request created.
+- 400 Bad Request — missing/invalid donation ID or location search.
+- 401 Unauthorized — missing, invalid, or expired token.
+- 403 Forbidden — authenticated account does not have the RECEIVER role.
+- 404 Not Found — donation or receiver-owned request does not exist.
+- 409 Conflict — duplicate request, expired donation, or donation not open for requests.
+- 503 Service Unavailable — database operation failed.
+
+The receiver tests cover first and competing requests, duplicate prevention, closed donations, expiry handling, and request ownership. Run the complete suite with:
+
+    cd Backend
+    mvn test
+
 ## Implementation status
 - [x] Step 0: repository skeleton and project files
 - [x] Phase 1: Maven configuration, environment-based DB settings, Core Java HTTP server, health endpoint
@@ -248,7 +309,8 @@ RUN_DB_INTEGRATION_TESTS=true mvn test
 - [x] Phase 4: JDBC connection helper, DAO implementations, unit tests, and opt-in integration test
 - [x] Phase 5: registration, login, BCrypt verification, bearer tokens, blocked-user checks, and role middleware
 - [x] Phase 6: donor workflows and transactional request decisions
-- [ ] Phase 7 onward: application features
+- [x] Phase 7: receiver discovery, request submission, status lookup, and transaction protection
+- [ ] Phase 8 onward: application features
 
 The frontend intentionally contains only `.gitkeep` until the final frontend phase.
 

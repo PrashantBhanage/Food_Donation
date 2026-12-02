@@ -2,6 +2,7 @@ package com.fooddonation;
 
 import com.fooddonation.controllers.AuthController;
 import com.fooddonation.controllers.DonorController;
+import com.fooddonation.controllers.ReceiverController;
 import com.fooddonation.controllers.AuthLogoutController;
 import com.fooddonation.controllers.AuthMeController;
 import com.fooddonation.controllers.HealthController;
@@ -17,6 +18,7 @@ import com.fooddonation.middleware.AuthMiddleware;
 import com.fooddonation.models.enums.UserRole;
 import com.fooddonation.services.AuthService;
 import com.fooddonation.services.DonorService;
+import com.fooddonation.services.ReceiverService;
 import com.fooddonation.util.DatabaseConnection;
 import com.fooddonation.util.TokenService;
 import com.sun.net.httpserver.HttpServer;
@@ -59,6 +61,12 @@ public class Main {
                 tokenService, userDao, DatabaseConnection::getConnection,
                 Set.of(UserRole.DONOR), new DonorController(donorService)));
 
+        ReceiverService receiverService = new ReceiverService(DatabaseConnection::getConnection,
+                foodDonationDao, donationRequestDao);
+        server.createContext("/api/receiver", new AuthMiddleware(
+                tokenService, userDao, DatabaseConnection::getConnection,
+                Set.of(UserRole.RECEIVER), new ReceiverController(receiverService)));
+
         server.setExecutor(Executors.newFixedThreadPool(
                 Math.max(2, Runtime.getRuntime().availableProcessors())));
         Runtime.getRuntime().addShutdownHook(new Thread(() -> {
@@ -70,6 +78,7 @@ public class Main {
         System.out.println("Food Donation server running at http://localhost:" + port);
         System.out.println("Health endpoint: http://localhost:" + port + "/api/health");
         System.out.println("Donor endpoints: /api/donor/donations and /api/donor/history");
+        System.out.println("Receiver endpoints: /api/receiver/donations and /api/receiver/requests");
         System.out.println("Auth endpoints: /api/auth/register, /api/auth/login");
     }
 

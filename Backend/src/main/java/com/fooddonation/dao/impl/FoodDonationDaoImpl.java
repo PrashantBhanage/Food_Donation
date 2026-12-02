@@ -58,18 +58,18 @@ public class FoodDonationDaoImpl implements FoodDonationDao {
 
     @Override public List<FoodDonation> findAvailable(Connection c,LocalDateTime asOf)throws SQLException {
         JdbcSupport.requireConnection(c);
-        String sql="SELECT "+COLUMNS+" FROM food_donations WHERE status=? AND expiry_time>? ORDER BY expiry_time ASC";
+        String sql="SELECT "+COLUMNS+" FROM food_donations WHERE status IN (?,?) AND expiry_time>? ORDER BY expiry_time ASC";
         try(PreparedStatement ps=c.prepareStatement(sql)) {
-            ps.setString(1,DonationStatus.AVAILABLE.name());ps.setTimestamp(2,Timestamp.valueOf(asOf));
+            ps.setString(1,DonationStatus.AVAILABLE.name());ps.setString(2,DonationStatus.REQUESTED.name());ps.setTimestamp(3,Timestamp.valueOf(asOf));
             try(ResultSet rs=ps.executeQuery()){return mapAll(rs);}
         }
     }
 
     @Override public List<FoodDonation> searchAvailableByLocation(Connection c,String location,LocalDateTime asOf)throws SQLException {
         JdbcSupport.requireConnection(c);
-        String sql="SELECT "+COLUMNS+" FROM food_donations WHERE status=? AND expiry_time>? AND LOWER(location) LIKE LOWER(?) ORDER BY expiry_time ASC";
+        String sql="SELECT "+COLUMNS+" FROM food_donations WHERE status IN (?,?) AND expiry_time>? AND LOWER(location) LIKE LOWER(?) ORDER BY expiry_time ASC";
         try(PreparedStatement ps=c.prepareStatement(sql)) {
-            ps.setString(1,DonationStatus.AVAILABLE.name());ps.setTimestamp(2,Timestamp.valueOf(asOf));ps.setString(3,"%"+location.trim()+"%");
+            ps.setString(1,DonationStatus.AVAILABLE.name());ps.setString(2,DonationStatus.REQUESTED.name());ps.setTimestamp(3,Timestamp.valueOf(asOf));ps.setString(4,"%"+location.trim()+"%");
             try(ResultSet rs=ps.executeQuery()){return mapAll(rs);}
         }
     }

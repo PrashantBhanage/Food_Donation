@@ -47,17 +47,49 @@ class PreparedStatementDaoTest {
     }
 
     @Test
-    void availableDonationsQueryFiltersExpiredRecords() throws Exception {
+    void availableDonationsQueryIncludesOpenRequestedDonationsAndFiltersExpiredRecords() throws Exception {
         JdbcFixture fixture = new JdbcFixture(List.of());
         LocalDateTime asOf = LocalDateTime.of(2026, 12, 2, 10, 30);
 
         List<?> result = new FoodDonationDaoImpl().findAvailable(fixture.connection(), asOf);
 
         assertTrue(result.isEmpty());
-        assertTrue(fixture.sql.contains("status=?"));
+        assertTrue(fixture.sql.contains("status IN (?,?)"));
         assertTrue(fixture.sql.contains("expiry_time>?"));
         assertEquals("AVAILABLE", fixture.parameters.get(1));
-        assertEquals(Timestamp.valueOf(asOf), fixture.parameters.get(2));
+        assertEquals("REQUESTED", fixture.parameters.get(2));
+        assertEquals(Timestamp.valueOf(asOf), fixture.parameters.get(3));
+        assertFalse(fixture.createStatementUsed, "DAO must use PreparedStatement");
+    }
+
+    @Test
+    void locationSearchUsesRequestableStatusesExpiryAndBoundSearchText() throws Exception {
+        JdbcFixture fixture = new JdbcFixture(List.of());
+        LocalDateTime asOf = LocalDateTime.of(2026, 12, 2, 10, 30);
+
+        List<?> result = new FoodDonationDaoImpl().searchAvailableByLocation(
+                fixture.connection(), "Pune Camp", asOf);
+
+        assertTrue(result.isEmpty());
+        assertTrue(fixture.sql.contains("status IN (?,?)"));
+        assertTrue(fixture.sql.contains("expiry_time>?"));
+        assertEquals("AVAILABLE", fixture.parameters.get(1));
+        assertEquals("REQUESTED", fixture.parameters.get(2));
+        assertEquals(Timestamp.valueOf(asOf), fixture.parameters.get(3));
+        assertEquals("%Pune Camp%", fixture.parameters.get(4));
+    }
+
+    @Test
+    void requestDuplicateCheckBindsDonationAndReceiverIds() throws Exception {
+        JdbcFixture fixture = new JdbcFixture(List.of());
+
+        boolean exists = new com.fooddonation.dao.impl.DonationRequestDaoImpl()
+                .existsForDonationAndReceiver(fixture.connection(), 90L, 21L);
+
+        assertFalse(exists);
+        assertTrue(fixture.sql.contains("donation_id=? AND receiver_id=?"));
+        assertEquals(90L, fixture.parameters.get(1));
+        assertEquals(21L, fixture.parameters.get(2));
         assertFalse(fixture.createStatementUsed, "DAO must use PreparedStatement");
     }
 

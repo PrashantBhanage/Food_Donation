@@ -38,6 +38,14 @@ public class DonationRequestDaoImpl implements DonationRequestDao {
             ps.setLong(1,id);try(ResultSet rs=ps.executeQuery()){return rs.next()?Optional.of(map(rs)):Optional.empty();}
         }
     }
+    @Override public boolean existsForDonationAndReceiver(Connection c,long donationId,long receiverId)throws SQLException {
+        JdbcSupport.requireConnection(c);
+        String sql="SELECT 1 FROM donation_requests WHERE donation_id=? AND receiver_id=? LIMIT 1";
+        try(PreparedStatement ps=c.prepareStatement(sql)) {
+            ps.setLong(1,donationId);ps.setLong(2,receiverId);
+            try(ResultSet rs=ps.executeQuery()){return rs.next();}
+        }
+    }
     @Override public List<DonationRequest> findByDonationId(Connection c,long id)throws SQLException {
         return findMany(c,"SELECT "+COLUMNS+" FROM donation_requests WHERE donation_id=? ORDER BY request_date DESC",id);
     }

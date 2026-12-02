@@ -12,6 +12,7 @@ public interface DonationRequestDao {
     long create(Connection connection, DonationRequest request) throws SQLException;
     Optional<DonationRequest> findById(Connection connection, long requestId) throws SQLException;
     Optional<DonationRequest> findByIdForUpdate(Connection connection, long requestId) throws SQLException;
+    boolean existsForDonationAndReceiver(Connection connection, long donationId, long receiverId) throws SQLException;
     List<DonationRequest> findByDonationId(Connection connection, long donationId) throws SQLException;
     List<DonationRequest> findByReceiverId(Connection connection, long receiverId) throws SQLException;
     List<DonationRequest> findAll(Connection connection) throws SQLException;
