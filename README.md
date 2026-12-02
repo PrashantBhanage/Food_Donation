@@ -5,7 +5,7 @@ A Core Java web application that connects food donors with receivers such as NGO
 ## Technology
 - Java 17+
 - Built-in `com.sun.net.httpserver.HttpServer` (no web framework)
-- JDBC with MySQL
+- JDBC with MySQL and `PreparedStatement`
 - Maven for dependency management
 - MySQL Connector/J, Gson, BCrypt (`jbcrypt`), and JUnit 5
 
@@ -14,26 +14,19 @@ A Core Java web application that connects food donors with receivers such as NGO
 Food_Donation/
 ├── Backend/
 │   ├── pom.xml
-│   └── src/main/
-│       ├── java/com/fooddonation/
+│   └── src/
+│       ├── main/java/com/fooddonation/
 │       │   ├── controllers/
 │       │   ├── services/
 │       │   ├── dao/
-│       │   │   ├── CategoryDao.java
-│       │   │   ├── DonationRequestDao.java
-│       │   │   ├── FeedbackDao.java
-│       │   │   ├── FoodDonationDao.java
-│       │   │   └── UserDao.java
+│       │   │   └── impl/
 │       │   ├── models/
-│       │   │   ├── enums/
-│       │   │   ├── Category.java
-│       │   │   ├── DonationRequest.java
-│       │   │   ├── Feedback.java
-│       │   │   ├── FoodDonation.java
-│       │   │   └── User.java
+│       │   │   └── enums/
 │       │   ├── util/
 │       │   └── Main.java
-│       └── resources/
+│       └── test/java/com/fooddonation/
+│           ├── dao/
+│           └── integration/
 ├── db/
 │   ├── schema.sql
 │   └── sample_data.sql
@@ -124,7 +117,7 @@ The sample data script creates this administrator only when the email does not a
 | Password | `FoodAdmin@2026` |
 | Role | `ADMIN` |
 
-The database stores a BCrypt hash, not the plaintext password. This is a development-only account; change its password before using the database outside a local environment. The login endpoint is not implemented until Phase 5.
+The database stores a BCrypt hash, not the plaintext password. This is a development-only account; change this password before using the database outside a local environment. The login endpoint is not implemented until Phase 5.
 
 ### Database design notes
 - Donation quantity is stored as a positive `DECIMAL(10,2)` value.
@@ -135,20 +128,45 @@ The database stores a BCrypt hash, not the plaintext password. This is a develop
 
 ## Phase 3 — Java models and DAO interfaces
 
-The model package contains one plain Java class for each database entity: `User`, `FoodDonation`, `DonationRequest`, `Category`, and `Feedback`. The enums in `models.enums` match the role and status values stored by MySQL.
+The model package contains one plain Java class for each database entity: `User`, `FoodDonation`, `DonationRequest`, `Category`, and `Feedback`. Enums in `models.enums` match the role and status values stored by MySQL.
 
-DAO interfaces define the persistence operations needed by the donor, receiver, and admin workflows. Implementations will be added in Phase 4.
+DAO interfaces define persistence operations for users, donations, requests, categories, and feedback. They are implemented in Phase 4.
 
-**Connection and transaction rule:** DAO methods receive a caller-owned JDBC `Connection` and do not close it. A service can pass the same connection to multiple DAO methods and commit or roll back the complete operation. This is needed for operations such as accepting one request, rejecting the other pending requests, and updating the donation status atomically.
+## Phase 4 — JDBC connectivity and DAO implementations
 
-The DAO method signatures declare `SQLException`; JDBC implementations in Phase 4 must use `PreparedStatement` for every SQL query.
+### Database connection
+`DatabaseConnection.getConnection()` obtains a JDBC connection using `DB_URL`, `DB_USERNAME`, and `DB_PASSWORD`. The MySQL Connector/J Maven dependency supplies the JDBC driver.
+
+### DAO implementations
+The `dao.impl` package contains `UserDaoImpl`, `FoodDonationDaoImpl`, `DonationRequestDaoImpl`, `CategoryDaoImpl`, and `FeedbackDaoImpl`. Every SQL operation uses `PreparedStatement`; query values are bound as parameters. Result sets and prepared statements are closed with try-with-resources.
+
+DAO methods do not close or commit the caller-owned `Connection`. A service can use one connection for multiple DAO calls and decide when to commit or roll back a transaction. This is required for multi-table operations such as accepting a request and updating donation/request statuses together.
+
+Available-food DAO queries require `status = 'AVAILABLE'` and `expiry_time > asOf`, so expired food is not returned even if its stored status has not yet been changed to `EXPIRED`. `markExpired` can update expired AVAILABLE or REQUESTED donations; the service layer will call it in a later phase.
+
+### Unit tests
+The DAO unit tests use lightweight JDBC proxies, so they do not need a running MySQL server:
+```bash
+cd Backend
+mvn test
+```
+The tests verify that email input is bound through a `PreparedStatement`, user rows map to Java models, and available-food queries exclude expired records.
+
+### Optional MySQL integration test
+First run the Phase 2 schema and sample-data scripts. Then enable the integration test:
+```bash
+cd Backend
+RUN_DB_INTEGRATION_TESTS=true mvn test
+```
+The integration test reads the seeded administrator and the two food categories. It is disabled unless `RUN_DB_INTEGRATION_TESTS=true` is set.
 
 ## Implementation status
 - [x] Step 0: repository skeleton and project files
 - [x] Phase 1: Maven configuration, environment-based DB settings, Core Java HTTP server, health endpoint
 - [x] Phase 2: MySQL schema, reference categories, and BCrypt admin seed
 - [x] Phase 3: Java model classes, enums, and DAO interfaces
-- [ ] Phase 4: JDBC implementation and tests
-- [ ] Phase 5 onward: application features
+- [x] Phase 4: JDBC connection helper, DAO implementations, unit tests, and opt-in integration test
+- [ ] Phase 5: authentication, BCrypt verification, tokens, and role checks
+- [ ] Phase 6 onward: application features
 
 The frontend intentionally contains only `.gitkeep` until the final frontend phase.
