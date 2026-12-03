@@ -12,6 +12,7 @@ import java.util.Optional;
 public interface UserDao {
     long create(Connection connection, User user) throws SQLException;
     Optional<User> findById(Connection connection, long userId) throws SQLException;
+    Optional<User> findByIdForUpdate(Connection connection, long userId) throws SQLException;
     Optional<User> findByEmail(Connection connection, String email) throws SQLException;
     List<User> findAll(Connection connection) throws SQLException;
     List<User> findByRole(Connection connection, UserRole role) throws SQLException;

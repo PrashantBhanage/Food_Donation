@@ -301,6 +301,52 @@ The receiver tests cover first and competing requests, duplicate prevention, clo
     cd Backend
     mvn test
 
+## Phase 8 — Admin module
+
+All routes below require an authenticated user with the ADMIN role. The seeded local admin account can be used to sign in; public registration cannot create administrators.
+
+### Endpoints
+
+| Method | Endpoint | Description |
+|---|---|---|
+| GET | /api/admin/dashboard | Aggregate user, donation, request, and feedback metrics |
+| GET | /api/admin/users | List users without password hashes |
+| GET | /api/admin/users?role=DONOR | Filter users by DONOR, RECEIVER, or ADMIN |
+| GET | /api/admin/donations | List all donations |
+| GET | /api/admin/requests | List all donation requests |
+| GET | /api/admin/feedback | List submitted feedback |
+| POST | /api/admin/users/{userId}/block | Block a donor or receiver account |
+| POST | /api/admin/users/{userId}/unblock | Restore a donor or receiver account |
+
+### Dashboard and operational views
+
+The dashboard reports counts by user role and blocked state, donation lifecycle status, request status, total feedback, and average feedback rating. The users endpoint returns only ID, name, email, phone, address, role, and blocked status. Password hashes are never serialized in admin responses.
+
+### Account moderation
+
+Block and unblock actions run in a JDBC transaction and lock the target user row with SELECT ... FOR UPDATE. Administrators cannot block their own account or another ADMIN account. Repeating an action that already matches the current state is idempotent. Blocking a donor or receiver takes effect on their next authenticated request because authentication middleware reloads blocked-account status.
+
+Example:
+
+    curl -i -X POST http://localhost:8080/api/admin/users/25/block \
+      -H "Authorization: Bearer <ADMIN_ACCESS_TOKEN>"
+
+    curl -i -X POST http://localhost:8080/api/admin/users/25/unblock \
+      -H "Authorization: Bearer <ADMIN_ACCESS_TOKEN>"
+
+### Admin API response codes
+
+- 200 OK — dashboard/listing or moderation action succeeded.
+- 400 Bad Request — invalid role filter or user ID.
+- 401 Unauthorized — missing, invalid, or expired token.
+- 403 Forbidden — non-admin access, self-block attempt, or attempt to moderate an admin.
+- 404 Not Found — target account does not exist.
+- 503 Service Unavailable — database operation failed.
+
+Run the backend tests from the Backend directory:
+
+    mvn test
+
 ## Implementation status
 - [x] Step 0: repository skeleton and project files
 - [x] Phase 1: Maven configuration, environment-based DB settings, Core Java HTTP server, health endpoint
@@ -310,7 +356,8 @@ The receiver tests cover first and competing requests, duplicate prevention, clo
 - [x] Phase 5: registration, login, BCrypt verification, bearer tokens, blocked-user checks, and role middleware
 - [x] Phase 6: donor workflows and transactional request decisions
 - [x] Phase 7: receiver discovery, request submission, status lookup, and transaction protection
-- [ ] Phase 8 onward: application features
+- [x] Phase 8: admin dashboard, operational listings, and safe account moderation
+- [ ] Phase 9 onward: application features
 
 The frontend intentionally contains only `.gitkeep` until the final frontend phase.
 

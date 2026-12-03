@@ -47,6 +47,28 @@ class PreparedStatementDaoTest {
     }
 
     @Test
+    void userFindByIdForUpdateBindsIdAndLocksTheRow() throws Exception {
+        Map<String, Object> row = new HashMap<>();
+        row.put("user_id", 42L);
+        row.put("name", "Locked Donor");
+        row.put("email", "locked@example.test");
+        row.put("password_hash", "$2a$12$test-hash");
+        row.put("phone", "9876543210");
+        row.put("address", "Pune");
+        row.put("role", "DONOR");
+        row.put("is_blocked", false);
+        JdbcFixture fixture = new JdbcFixture(List.of(row));
+
+        Optional<User> result = new UserDaoImpl().findByIdForUpdate(fixture.connection(), 42L);
+
+        assertTrue(result.isPresent());
+        assertEquals(42L, result.get().getUserId());
+        assertTrue(fixture.sql.endsWith("FOR UPDATE"));
+        assertEquals(42L, fixture.parameters.get(1));
+        assertFalse(fixture.createStatementUsed, "DAO must use PreparedStatement");
+    }
+
+    @Test
     void availableDonationsQueryIncludesOpenRequestedDonationsAndFiltersExpiredRecords() throws Exception {
         JdbcFixture fixture = new JdbcFixture(List.of());
         LocalDateTime asOf = LocalDateTime.of(2026, 12, 2, 10, 30);

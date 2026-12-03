@@ -1,6 +1,7 @@
 package com.fooddonation;
 
 import com.fooddonation.controllers.AuthController;
+import com.fooddonation.controllers.AdminController;
 import com.fooddonation.controllers.DonorController;
 import com.fooddonation.controllers.ReceiverController;
 import com.fooddonation.controllers.AuthLogoutController;
@@ -10,13 +11,16 @@ import com.fooddonation.dao.UserDao;
 import com.fooddonation.dao.FoodDonationDao;
 import com.fooddonation.dao.DonationRequestDao;
 import com.fooddonation.dao.CategoryDao;
+import com.fooddonation.dao.FeedbackDao;
 import com.fooddonation.dao.impl.UserDaoImpl;
 import com.fooddonation.dao.impl.FoodDonationDaoImpl;
 import com.fooddonation.dao.impl.DonationRequestDaoImpl;
 import com.fooddonation.dao.impl.CategoryDaoImpl;
+import com.fooddonation.dao.impl.FeedbackDaoImpl;
 import com.fooddonation.middleware.AuthMiddleware;
 import com.fooddonation.models.enums.UserRole;
 import com.fooddonation.services.AuthService;
+import com.fooddonation.services.AdminService;
 import com.fooddonation.services.DonorService;
 import com.fooddonation.services.ReceiverService;
 import com.fooddonation.util.DatabaseConnection;
@@ -67,6 +71,13 @@ public class Main {
                 tokenService, userDao, DatabaseConnection::getConnection,
                 Set.of(UserRole.RECEIVER), new ReceiverController(receiverService)));
 
+        FeedbackDao feedbackDao = new FeedbackDaoImpl();
+        AdminService adminService = new AdminService(DatabaseConnection::getConnection,
+                userDao, foodDonationDao, donationRequestDao, feedbackDao);
+        server.createContext("/api/admin", new AuthMiddleware(
+                tokenService, userDao, DatabaseConnection::getConnection,
+                Set.of(UserRole.ADMIN), new AdminController(adminService)));
+
         server.setExecutor(Executors.newFixedThreadPool(
                 Math.max(2, Runtime.getRuntime().availableProcessors())));
         Runtime.getRuntime().addShutdownHook(new Thread(() -> {
@@ -79,6 +90,7 @@ public class Main {
         System.out.println("Health endpoint: http://localhost:" + port + "/api/health");
         System.out.println("Donor endpoints: /api/donor/donations and /api/donor/history");
         System.out.println("Receiver endpoints: /api/receiver/donations and /api/receiver/requests");
+        System.out.println("Admin endpoints: /api/admin/dashboard and /api/admin/users");
         System.out.println("Auth endpoints: /api/auth/register, /api/auth/login");
     }
 

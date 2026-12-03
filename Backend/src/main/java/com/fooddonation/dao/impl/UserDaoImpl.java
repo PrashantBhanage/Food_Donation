@@ -51,6 +51,18 @@ public class UserDaoImpl implements UserDao {
     }
 
     @Override
+    public Optional<User> findByIdForUpdate(Connection connection, long userId) throws SQLException {
+        JdbcSupport.requireConnection(connection);
+        String sql = "SELECT " + COLUMNS + " FROM users WHERE user_id=? FOR UPDATE";
+        try (PreparedStatement statement = connection.prepareStatement(sql)) {
+            statement.setLong(1, userId);
+            try (ResultSet results = statement.executeQuery()) {
+                return results.next() ? Optional.of(map(results)) : Optional.empty();
+            }
+        }
+    }
+
+    @Override
     public Optional<User> findByEmail(Connection connection, String email) throws SQLException {
         JdbcSupport.requireConnection(connection);
         String sql = "SELECT " + COLUMNS + " FROM users WHERE email=?";
