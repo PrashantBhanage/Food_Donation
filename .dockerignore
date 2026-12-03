@@ -1,8 +1,0 @@
-.git
-.github
-.idea
-.vscode
-.env
-*.log
-**/target
-**/.DS_Store
