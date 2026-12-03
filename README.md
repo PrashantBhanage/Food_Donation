@@ -347,6 +347,47 @@ Run the backend tests from the Backend directory:
 
     mvn test
 
+## Phase 9 — Feedback module
+
+Feedback submission is available to authenticated DONOR and RECEIVER accounts. ADMIN accounts can review all submitted feedback through the Phase 8 admin endpoint. Public/anonymous feedback submission is not supported.
+
+### Endpoints
+
+| Method | Endpoint | Description |
+|---|---|---|
+| POST | /api/feedback | Submit feedback |
+| GET | /api/feedback/mine | List feedback submitted by the authenticated account |
+
+### Submit feedback
+
+    curl -i -X POST http://localhost:8080/api/feedback \
+      -H "Authorization: Bearer <ACCESS_TOKEN>" \
+      -H "Content-Type: application/json" \
+      -d '{"message":"The food donation process was simple and helpful.","rating":5}'
+
+The authenticated account ID is assigned by the backend; clients cannot submit feedback on behalf of another user. Messages are trimmed and must contain 1–2,000 characters. Ratings must be integers from 1 through 5.
+
+### View your feedback
+
+    curl -i http://localhost:8080/api/feedback/mine \
+      -H "Authorization: Bearer <ACCESS_TOKEN>"
+
+The result is scoped to the authenticated account. Users cannot provide a different user ID to read another person's feedback. Admins can review all feedback via GET /api/admin/feedback.
+
+### Feedback API response codes
+
+- 200 OK — own feedback listing succeeded.
+- 201 Created — feedback submitted.
+- 400 Bad Request — missing/blank/overlong message or rating outside 1–5.
+- 401 Unauthorized — missing, invalid, or expired token.
+- 403 Forbidden — account role is not DONOR or RECEIVER, or account is blocked.
+- 503 Service Unavailable — feedback database operation failed.
+
+The service tests cover successful submission, user scoping, and validation failures. Run the full suite with:
+
+    cd Backend
+    mvn test
+
 ## Implementation status
 - [x] Step 0: repository skeleton and project files
 - [x] Phase 1: Maven configuration, environment-based DB settings, Core Java HTTP server, health endpoint
@@ -357,7 +398,8 @@ Run the backend tests from the Backend directory:
 - [x] Phase 6: donor workflows and transactional request decisions
 - [x] Phase 7: receiver discovery, request submission, status lookup, and transaction protection
 - [x] Phase 8: admin dashboard, operational listings, and safe account moderation
-- [ ] Phase 9 onward: application features
+- [x] Phase 9: authenticated feedback submission and user-scoped feedback history
+- [ ] Phase 10 onward: frontend and final integration
 
 The frontend intentionally contains only `.gitkeep` until the final frontend phase.
 

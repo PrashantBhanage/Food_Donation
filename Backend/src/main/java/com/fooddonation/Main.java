@@ -4,6 +4,7 @@ import com.fooddonation.controllers.AuthController;
 import com.fooddonation.controllers.AdminController;
 import com.fooddonation.controllers.DonorController;
 import com.fooddonation.controllers.ReceiverController;
+import com.fooddonation.controllers.FeedbackController;
 import com.fooddonation.controllers.AuthLogoutController;
 import com.fooddonation.controllers.AuthMeController;
 import com.fooddonation.controllers.HealthController;
@@ -23,6 +24,7 @@ import com.fooddonation.services.AuthService;
 import com.fooddonation.services.AdminService;
 import com.fooddonation.services.DonorService;
 import com.fooddonation.services.ReceiverService;
+import com.fooddonation.services.FeedbackService;
 import com.fooddonation.util.DatabaseConnection;
 import com.fooddonation.util.TokenService;
 import com.sun.net.httpserver.HttpServer;
@@ -37,6 +39,8 @@ public class Main {
     private static final int DEFAULT_PORT = 8080;
     private static final Set<UserRole> ALL_ROLES =
             Set.of(UserRole.DONOR, UserRole.RECEIVER, UserRole.ADMIN);
+    private static final Set<UserRole> FEEDBACK_ROLES =
+            Set.of(UserRole.DONOR, UserRole.RECEIVER);
 
     public static void main(String[] args) throws IOException {
         int port = readPort();
@@ -72,6 +76,12 @@ public class Main {
                 Set.of(UserRole.RECEIVER), new ReceiverController(receiverService)));
 
         FeedbackDao feedbackDao = new FeedbackDaoImpl();
+        FeedbackService feedbackService = new FeedbackService(
+                DatabaseConnection::getConnection, feedbackDao);
+        server.createContext("/api/feedback", new AuthMiddleware(
+                tokenService, userDao, DatabaseConnection::getConnection,
+                FEEDBACK_ROLES, new FeedbackController(feedbackService)));
+
         AdminService adminService = new AdminService(DatabaseConnection::getConnection,
                 userDao, foodDonationDao, donationRequestDao, feedbackDao);
         server.createContext("/api/admin", new AuthMiddleware(
@@ -90,6 +100,7 @@ public class Main {
         System.out.println("Health endpoint: http://localhost:" + port + "/api/health");
         System.out.println("Donor endpoints: /api/donor/donations and /api/donor/history");
         System.out.println("Receiver endpoints: /api/receiver/donations and /api/receiver/requests");
+        System.out.println("Feedback endpoints: POST /api/feedback, GET /api/feedback/mine");
         System.out.println("Admin endpoints: /api/admin/dashboard and /api/admin/users");
         System.out.println("Auth endpoints: /api/auth/register, /api/auth/login");
     }
