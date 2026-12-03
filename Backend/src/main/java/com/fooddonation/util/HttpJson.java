@@ -40,7 +40,7 @@ public final class HttpJson {
         }
 
         try {
-            T parsed = GSON.fromJson(new String(bytes, StandardCharsets.UTF_8), type);
+            T parsed = fromJson(new String(bytes, StandardCharsets.UTF_8), type);
             if (parsed == null) {
                 throw new IllegalArgumentException("A JSON request body is required");
             }
@@ -51,7 +51,7 @@ public final class HttpJson {
     }
 
     public static void send(HttpExchange exchange, int statusCode, Object body) throws IOException {
-        byte[] response = GSON.toJson(body).getBytes(StandardCharsets.UTF_8);
+        byte[] response = toJson(body).getBytes(StandardCharsets.UTF_8);
         exchange.getResponseHeaders().set("Content-Type", "application/json; charset=UTF-8");
         exchange.getResponseHeaders().set("Cache-Control", "no-store");
         exchange.getResponseHeaders().set("X-Content-Type-Options", "nosniff");
@@ -64,6 +64,14 @@ public final class HttpJson {
     public static void sendError(HttpExchange exchange, int statusCode, String message)
             throws IOException {
         send(exchange, statusCode, Map.of("status", "error", "message", message));
+    }
+
+    static String toJson(Object body) {
+        return GSON.toJson(body);
+    }
+
+    static <T> T fromJson(String json, Class<T> type) {
+        return GSON.fromJson(json, type);
     }
 
     /** Keeps Java time values in an explicit ISO-8601 local date-time JSON representation. */

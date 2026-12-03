@@ -27,6 +27,7 @@ Food_Donation/
 │       │   ├── util/
 │       │   └── Main.java
 │       └── test/java/com/fooddonation/
+│           ├── controllers/
 │           ├── dao/
 │           ├── integration/
 │           ├── services/auth/
@@ -35,7 +36,18 @@ Food_Donation/
 │   ├── schema.sql
 │   └── sample_data.sql
 ├── Frontend/
-│   └── .gitkeep
+│   ├── index.html
+│   ├── app.js
+│   ├── styles.css
+│   └── favicon.svg
+├── scripts/
+│   └── smoke-test.sh
+├── .github/workflows/ci.yml
+├── .dockerignore
+├── .env.example
+├── Dockerfile
+├── docker-compose.yml
+├── Deployment.md
 ├── .gitignore
 └── README.md
 ```
@@ -70,7 +82,7 @@ mvn clean test
 ```bash
 mvn package
 mvn dependency:copy-dependencies
-java -cp "target/classes:target/dependency/*" com.fooddonation.Main
+java -Duser.timezone=UTC -cp "target/classes:target/dependency/*" com.fooddonation.Main
 ```
 
 ### Health check
@@ -402,7 +414,7 @@ cd Backend
 mvn clean test
 mvn package
 mvn dependency:copy-dependencies
-java -cp "target/classes:target/dependency/*" com.fooddonation.Main
+java -Duser.timezone=UTC -cp "target/classes:target/dependency/*" com.fooddonation.Main
 ```
 
 Open **http://localhost:8080/** in a browser. The server serves the frontend and API from the same origin. When starting the application from another working directory, set `FRONTEND_DIR` to the absolute or relative path of the repository's `Frontend` directory.
@@ -417,13 +429,57 @@ Navigation and data are role-aware. The browser sends the bearer token returned 
 
 ### Frontend and API integration
 
-The application calls the existing endpoints under `/api`. It relies on backend authorization and ownership checks; it does not treat client-side role visibility as a security boundary. User-provided text is escaped before being inserted into the page. The static handler supports GET/HEAD, restricts file resolution to the configured frontend directory, disallows hidden files, limits asset size, and sets content-type and browser security headers.
+The application calls the existing endpoints under `/api`. It relies on backend authorization and ownership checks; it does not treat client-side role visibility as a security boundary. User-provided text is escaped before being inserted into the page. Donation date/time inputs are converted from the browser's local timezone to UTC before submission; API `LocalDateTime` values are interpreted as UTC and converted back to local time for display. The static handler supports GET/HEAD, confines real-path resolution to the configured frontend directory (including symlink checks), disallows hidden files, limits asset size, and sets content-type and browser security headers.
 
-The backend JSON helper now serializes and parses `LocalDateTime` values as ISO local date-time strings. This is required for donation preparation, expiry, request dates, and safe browser display; Gson's default reflective handling is not suitable for Java time types on modern JDKs.
+The backend JSON helper serializes and parses `LocalDateTime` values as ISO-8601 text using an explicit Gson type adapter. These values represent UTC in the database and API contract. The frontend performs timezone conversion at the user-input/display boundary.
 
 ### Notes on current API response detail
 
 The current donor/admin request responses expose request and account IDs rather than joined account names. The UI displays those IDs instead of inventing donor/receiver profile data. The request endpoints remain responsible for enforcing ownership and role permissions.
+
+
+## Phase 11 — Final integration, verification, and deployment
+
+Phase 11 closes the project with cross-layer corrections, regression coverage, continuous integration, and a reproducible single-host deployment definition.
+
+### Integration corrections
+
+- Browser `datetime-local` values are local to the visitor's timezone. The frontend converts them to UTC before sending donation timestamps; API UTC values are converted back to the browser's local time for display. Run the JVM with `-Duser.timezone=UTC` so JDBC `Timestamp` conversions preserve the UTC `DATETIME` contract.
+- `HttpJson` uses an explicit Gson `TypeAdapter<LocalDateTime>` for ISO timestamp serialization and deserialization.
+- The static frontend handler resolves real paths and rejects symbolic links that escape the configured frontend directory. It also rejects hidden paths, unsupported methods, and oversized assets.
+- Donation quantity is displayed without inventing a unit because the database stores a decimal quantity but does not define a unit of measure.
+
+### Regression tests
+
+The Maven suite now includes focused tests for:
+
+- ISO `LocalDateTime` JSON round-trips and null values.
+- Frontend root and asset serving, MIME types, security headers, HEAD support, unsupported methods, hidden-file access, directory traversal, and symlink escape attempts.
+
+### Continuous integration
+
+GitHub Actions runs on pushes and pull requests to `main`. It checks the frontend JavaScript syntax, initializes a disposable MySQL 8 database from the checked-in schema and seed scripts, then runs:
+
+```bash
+mvn -B -ntp -f Backend/pom.xml clean verify
+```
+
+The existing database integration tests are enabled in CI with `RUN_DB_INTEGRATION_TESTS=true`. Check the repository's Actions tab for the result associated with each commit.
+
+### Run with Docker Compose
+
+```bash
+cp .env.example .env
+# Edit .env and replace all example passwords.
+docker compose up --build -d
+./scripts/smoke-test.sh
+```
+
+Open `http://127.0.0.1:8080/`. The app is bound to loopback by default. See [Deployment.md](Deployment.md) for administrator password rotation, database persistence, and deployment security limits.
+
+### Verification boundary
+
+The CI workflow is configured to run the complete Maven unit and opt-in MySQL integration suite. The current execution environment does not have Maven or Docker installed, so those commands could not be run locally during this phase. The new regression tests and container workflow must be confirmed by the GitHub Actions result after the commit is pushed. The local JavaScript syntax check is performed separately.
 
 ## Implementation status
 - [x] Step 0: repository skeleton and project files
@@ -436,9 +492,10 @@ The current donor/admin request responses expose request and account IDs rather 
 - [x] Phase 7: receiver discovery, request submission, status lookup, and transaction protection
 - [x] Phase 8: admin dashboard, operational listings, and safe account moderation
 - [x] Phase 9: authenticated feedback submission and user-scoped feedback history
-- [x] Phase 10: responsive role-based frontend, same-origin static serving, and date-safe JSON serialization\n- [ ] Phase 11: final integration, end-to-end verification, and deployment readiness
+- [x] Phase 10: responsive role-based frontend, same-origin static serving, and date-safe JSON serialization
+- [x] Phase 11: final integration corrections, regression tests, CI workflow, Docker deployment, and smoke checks
 
-The frontend is implemented in Phase 10 and is served by the built-in Java HTTP server. Phase 11 is reserved for final end-to-end integration, verification, and deployment readiness.
+The project includes a single-host Docker Compose setup and CI workflow. See [Deployment.md](Deployment.md) for startup, smoke checks, administrator password rotation, and operational limits.
 
 ## Phase 6 — Donor module
 

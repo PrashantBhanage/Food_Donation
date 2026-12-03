@@ -31,10 +31,10 @@ public final class FrontendController implements HttpHandler {
 
     private final Path frontendRoot;
 
-    public FrontendController(Path frontendRoot) {
-        this.frontendRoot = frontendRoot.toAbsolutePath().normalize();
+    public FrontendController(Path frontendRoot) throws IOException {
+        this.frontendRoot = frontendRoot.toRealPath();
         if (!Files.isDirectory(this.frontendRoot)) {
-            throw new IllegalArgumentException("Frontend directory does not exist: " + this.frontendRoot);
+            throw new IllegalArgumentException("Frontend path is not a directory: " + this.frontendRoot);
         }
     }
 
@@ -51,7 +51,8 @@ public final class FrontendController implements HttpHandler {
         if (requestPath == null || requestPath.isBlank() || "/".equals(requestPath)) {
             requestPath = "/index.html";
         }
-        if (requestPath.contains("\\") || requestPath.indexOf('\0') >= 0) {
+        if (!requestPath.startsWith("/") || requestPath.contains("\\")
+                || requestPath.indexOf('\0') >= 0) {
             sendText(exchange, 404, "Not found");
             return;
         }
@@ -71,14 +72,29 @@ public final class FrontendController implements HttpHandler {
             return;
         }
 
-        long size = Files.size(requestedFile);
+        // A lexical startsWith check does not stop a symlink inside Frontend from
+        // pointing outside it. Resolve the real path before reading any bytes.
+        final Path realFile;
+        try {
+            realFile = requestedFile.toRealPath();
+        } catch (IOException exception) {
+            sendText(exchange, 404, "Not found");
+            return;
+        }
+        if (!realFile.startsWith(frontendRoot)
+                || !Files.isRegularFile(realFile)
+                || containsHiddenSegment(frontendRoot.relativize(realFile))) {
+            sendText(exchange, 404, "Not found");
+            return;
+        }
+
+        long size = Files.size(realFile);
         if (size > MAX_ASSET_BYTES) {
             sendText(exchange, 413, "Asset is too large");
             return;
         }
 
-        byte[] body = Files.readAllBytes(requestedFile);
-        String fileName = requestedFile.getFileName().toString();
+        String fileName = realFile.getFileName().toString();
         int extensionStart = fileName.lastIndexOf('.');
         String extension = extensionStart >= 0
                 ? fileName.substring(extensionStart).toLowerCase(Locale.ROOT) : "";
@@ -89,7 +105,8 @@ public final class FrontendController implements HttpHandler {
         exchange.getResponseHeaders().set("X-Frame-Options", "DENY");
         exchange.getResponseHeaders().set("Content-Security-Policy",
                 "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
-                        + "connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'");
+                        + "connect-src 'self'; form-action 'self'; object-src 'none'; "
+                        + "base-uri 'self'; frame-ancestors 'none'");
         exchange.getResponseHeaders().set("Cache-Control",
                 ".html".equals(extension) ? "no-store" : "public, max-age=300");
 
@@ -99,6 +116,7 @@ public final class FrontendController implements HttpHandler {
             return;
         }
 
+        byte[] body = Files.readAllBytes(realFile);
         exchange.sendResponseHeaders(200, body.length);
         try (var output = exchange.getResponseBody()) {
             output.write(body);

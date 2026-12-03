@@ -1,0 +1,72 @@
+name: Java and frontend CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: root
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -proot --silent"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=12
+          --health-start-period=20s
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: maven
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Check frontend JavaScript syntax
+        run: node --check Frontend/app.js
+
+      - name: Validate Docker Compose configuration
+        run: |
+          cp .env.example .env
+          docker compose config --quiet
+          rm .env
+
+      - name: Initialize disposable MySQL database
+        shell: bash
+        run: |
+          container_id="$(docker ps --filter 'ancestor=mysql:8.0' --format '{{.ID}}' | head -n 1)"
+          test -n "$container_id"
+          docker exec -i "$container_id" mysql -uroot -proot < db/schema.sql
+          docker exec -i "$container_id" mysql -uroot -proot < db/sample_data.sql
+
+      - name: Run Maven tests and database integration checks
+        env:
+          RUN_DB_INTEGRATION_TESTS: "true"
+          DB_URL: jdbc:mysql://127.0.0.1:3306/food_donation?useSSL=false&serverTimezone=UTC
+          DB_USERNAME: root
+          DB_PASSWORD: root
+          JAVA_TOOL_OPTIONS: -Duser.timezone=UTC
+        run: mvn -B -ntp -f Backend/pom.xml clean verify
+
+      - name: Build runtime container image
+        run: docker build --tag food-donation:ci .

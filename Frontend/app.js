@@ -57,7 +57,9 @@
 
   function formatDate(value) {
     if (!value) return "—";
-    const date = new Date(value);
+    // API LocalDateTime values are UTC wall-clock values without a zone suffix.
+    const hasZone = /(?:Z|[+-]\\d{2}:\\d{2})$/i.test(value);
+    const date = new Date(hasZone ? value : value + "Z");
     if (Number.isNaN(date.getTime())) return escapeHtml(value);
     return new Intl.DateTimeFormat(undefined, {
       day: "numeric", month: "short", year: "numeric",
@@ -207,7 +209,7 @@
       escapeHtml(donation.foodCategory || "FOOD") + '</span>' + statusPill(status) + '</div>' +
       '<h3>' + escapeHtml(donation.foodName) + '</h3>' +
       '<div class="donation-meta"><span>◉ ' + escapeHtml(donation.location) + '</span>' +
-      '<span>▣ ' + escapeHtml(donation.quantity) + ' servings / units</span></div>' +
+      '<span>▣ Quantity: ' + escapeHtml(donation.quantity) + '</span></div>' +
       '<div class="donation-deadline"><span>Safe collection by</span><strong>' +
       formatDate(donation.expiryTime) + '</strong></div>' +
       '<div class="donation-card-footer"><span class="muted">Donation #' +
@@ -573,17 +575,20 @@
   async function submitDonation(form) {
     const values = Object.fromEntries(new FormData(form).entries());
     values.quantity = Number(values.quantity);
-    values.preparedTime = ensureSeconds(values.preparedTime);
-    values.expiryTime = ensureSeconds(values.expiryTime);
     try {
+      values.preparedTime = localInputToUtc(values.preparedTime);
+      values.expiryTime = localInputToUtc(values.expiryTime);
       await api("/api/donor/donations", { method: "POST", body: JSON.stringify(values) });
       toast("Donation published successfully.");
       navigate("donations");
     } catch (error) { toast(error.message, "error"); }
   }
 
-  function ensureSeconds(value) {
-    return value && value.length === 16 ? value + ":00" : value;
+  function localInputToUtc(value) {
+    // datetime-local is expressed in the visitor's timezone; the API stores UTC LocalDateTime.
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) throw new Error("Enter a valid preparation and collection time.");
+    return date.toISOString().slice(0, 19);
   }
 
   async function submitSearch(form) {
