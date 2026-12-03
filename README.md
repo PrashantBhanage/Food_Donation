@@ -388,6 +388,43 @@ The service tests cover successful submission, user scoping, and validation fail
     cd Backend
     mvn test
 
+
+## Phase 10 — Frontend application
+
+The frontend is a responsive, dependency-free HTML/CSS/JavaScript application. It is served by the existing `com.sun.net.httpserver.HttpServer`; no separate frontend runtime, package manager, JavaScript framework, or CORS configuration is required.
+
+### Run the application
+
+From the repository root:
+
+```bash
+cd Backend
+mvn clean test
+mvn package
+mvn dependency:copy-dependencies
+java -cp "target/classes:target/dependency/*" com.fooddonation.Main
+```
+
+Open **http://localhost:8080/** in a browser. The server serves the frontend and API from the same origin. When starting the application from another working directory, set `FRONTEND_DIR` to the absolute or relative path of the repository's `Frontend` directory.
+
+### Available screens
+
+- **Donor:** overview metrics, create a food donation, list owned donations, inspect receiver requests, accept/reject pending requests, and view donation history.
+- **Receiver:** browse open donations, search by pickup location, submit a request, inspect request status/details, and submit or review personal feedback.
+- **Admin:** platform dashboard, role-filtered user directory, donor/receiver account block/unblock controls, all donations, all requests, and feedback review.
+
+Navigation and data are role-aware. The browser sends the bearer token returned by registration or login in the `Authorization` header. The token is kept in `sessionStorage` for the current browser tab, removed on sign-out, and validated against `GET /api/auth/me` when the app opens. Admin registration remains disabled; use the development admin seeded by `db/sample_data.sql`.
+
+### Frontend and API integration
+
+The application calls the existing endpoints under `/api`. It relies on backend authorization and ownership checks; it does not treat client-side role visibility as a security boundary. User-provided text is escaped before being inserted into the page. The static handler supports GET/HEAD, restricts file resolution to the configured frontend directory, disallows hidden files, limits asset size, and sets content-type and browser security headers.
+
+The backend JSON helper now serializes and parses `LocalDateTime` values as ISO local date-time strings. This is required for donation preparation, expiry, request dates, and safe browser display; Gson's default reflective handling is not suitable for Java time types on modern JDKs.
+
+### Notes on current API response detail
+
+The current donor/admin request responses expose request and account IDs rather than joined account names. The UI displays those IDs instead of inventing donor/receiver profile data. The request endpoints remain responsible for enforcing ownership and role permissions.
+
 ## Implementation status
 - [x] Step 0: repository skeleton and project files
 - [x] Phase 1: Maven configuration, environment-based DB settings, Core Java HTTP server, health endpoint
@@ -399,9 +436,9 @@ The service tests cover successful submission, user scoping, and validation fail
 - [x] Phase 7: receiver discovery, request submission, status lookup, and transaction protection
 - [x] Phase 8: admin dashboard, operational listings, and safe account moderation
 - [x] Phase 9: authenticated feedback submission and user-scoped feedback history
-- [ ] Phase 10 onward: frontend and final integration
+- [x] Phase 10: responsive role-based frontend, same-origin static serving, and date-safe JSON serialization\n- [ ] Phase 11: final integration, end-to-end verification, and deployment readiness
 
-The frontend intentionally contains only `.gitkeep` until the final frontend phase.
+The frontend is implemented in Phase 10 and is served by the built-in Java HTTP server. Phase 11 is reserved for final end-to-end integration, verification, and deployment readiness.
 
 ## Phase 6 — Donor module
 

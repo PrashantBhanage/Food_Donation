@@ -8,6 +8,7 @@ import com.fooddonation.controllers.FeedbackController;
 import com.fooddonation.controllers.AuthLogoutController;
 import com.fooddonation.controllers.AuthMeController;
 import com.fooddonation.controllers.HealthController;
+import com.fooddonation.controllers.FrontendController;
 import com.fooddonation.dao.UserDao;
 import com.fooddonation.dao.FoodDonationDao;
 import com.fooddonation.dao.DonationRequestDao;
@@ -31,6 +32,8 @@ import com.sun.net.httpserver.HttpServer;
 
 import java.io.IOException;
 import java.net.InetSocketAddress;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Set;
 import java.util.concurrent.Executors;
 
@@ -88,6 +91,9 @@ public class Main {
                 tokenService, userDao, DatabaseConnection::getConnection,
                 Set.of(UserRole.ADMIN), new AdminController(adminService)));
 
+        // The "/" context is the fallback; the more specific /api contexts above take precedence.
+        server.createContext("/", new FrontendController(resolveFrontendDirectory()));
+
         server.setExecutor(Executors.newFixedThreadPool(
                 Math.max(2, Runtime.getRuntime().availableProcessors())));
         Runtime.getRuntime().addShutdownHook(new Thread(() -> {
@@ -97,12 +103,36 @@ public class Main {
 
         server.start();
         System.out.println("Food Donation server running at http://localhost:" + port);
+        System.out.println("Frontend: http://localhost:" + port + "/");
         System.out.println("Health endpoint: http://localhost:" + port + "/api/health");
         System.out.println("Donor endpoints: /api/donor/donations and /api/donor/history");
         System.out.println("Receiver endpoints: /api/receiver/donations and /api/receiver/requests");
         System.out.println("Feedback endpoints: POST /api/feedback, GET /api/feedback/mine");
         System.out.println("Admin endpoints: /api/admin/dashboard and /api/admin/users");
         System.out.println("Auth endpoints: /api/auth/register, /api/auth/login");
+    }
+
+    private static Path resolveFrontendDirectory() {
+        String configured = System.getenv("FRONTEND_DIR");
+        if (configured != null && !configured.isBlank()) {
+            Path explicit = Path.of(configured).toAbsolutePath().normalize();
+            if (!Files.isDirectory(explicit)) {
+                throw new IllegalStateException("FRONTEND_DIR is not a directory: " + explicit);
+            }
+            return explicit;
+        }
+
+        Path fromBackendDirectory = Path.of("../Frontend").toAbsolutePath().normalize();
+        if (Files.isDirectory(fromBackendDirectory)) {
+            return fromBackendDirectory;
+        }
+        Path fromRepositoryRoot = Path.of("Frontend").toAbsolutePath().normalize();
+        if (Files.isDirectory(fromRepositoryRoot)) {
+            return fromRepositoryRoot;
+        }
+        throw new IllegalStateException(
+                "Frontend directory not found. Run from Backend/ or repository root, "
+                        + "or set FRONTEND_DIR to the Frontend directory.");
     }
 
     private static int readPort() {
